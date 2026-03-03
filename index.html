@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<title>ESP32 Monitor</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;600;800&family=Share+Tech+Mono&display=swap');
+:root{
+  --bg:#08090d;--panel:#0e1019;--border:#1c2030;
+  --accent:#00e5ff;--warn:#ff6b35;--danger:#ff2d55;
+  --ok:#00ff9d;--muted:#3a4060;--text:#c8d0e8;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--text);font-family:'Barlow Condensed',sans-serif;min-height:100vh;}
+body{padding:env(safe-area-inset-top,20px) 16px env(safe-area-inset-bottom,24px);}
+body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:999;
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,.07) 0px,rgba(0,0,0,.07) 1px,transparent 1px,transparent 3px);}
+
+header{display:flex;align-items:center;justify-content:space-between;
+  padding:14px 0 18px;border-bottom:1px solid var(--border);margin-bottom:18px;}
+.logo{font-size:1.05rem;font-weight:800;letter-spacing:3px;color:var(--accent)}
+.logo span{color:var(--muted)}
+.live-badge{display:flex;align-items:center;gap:6px;
+  font-family:'Share Tech Mono',monospace;font-size:.68rem;color:var(--ok)}
+.live-dot{width:8px;height:8px;border-radius:50%;background:var(--ok);animation:pulse 1.4s infinite}
+@keyframes pulse{0%,100%{opacity:1;box-shadow:0 0 0 0 rgba(0,255,157,.4)}
+  50%{opacity:.6;box-shadow:0 0 0 7px rgba(0,255,157,0)}}
+
+/* Config bar (escondida até clicar) */
+.config-bar{
+  background:var(--panel);border:1px solid var(--border);border-radius:10px;
+  padding:12px 14px;margin-bottom:14px;font-family:'Share Tech Mono',monospace;font-size:.7rem;
+}
+.config-bar label{color:var(--muted);display:block;margin-bottom:4px;font-size:.6rem}
+.config-bar input{
+  width:100%;background:#0a0b12;border:1px solid var(--border);border-radius:6px;
+  padding:7px 10px;color:var(--text);font-family:'Share Tech Mono',monospace;
+  font-size:.7rem;margin-bottom:8px;outline:none;
+}
+.config-bar input:focus{border-color:var(--accent)}
+.btn-save{
+  width:100%;padding:9px;border-radius:8px;border:none;
+  background:var(--accent);color:#000;font-family:'Share Tech Mono',monospace;
+  font-size:.75rem;font-weight:700;cursor:pointer;letter-spacing:1px;
+}
+
+.status-row{
+  background:var(--panel);border:1px solid var(--border);border-radius:10px;
+  padding:9px 14px;margin-bottom:14px;
+  display:flex;align-items:center;justify-content:space-between;
+  font-family:'Share Tech Mono',monospace;font-size:.68rem;
+}
+.st-left{color:var(--muted)}
+.st-right{display:flex;align-items:center;gap:8px}
+.conn-dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.conn-dot.ok{background:var(--ok);box-shadow:0 0 6px var(--ok)}
+.conn-dot.err{background:var(--danger)}
+#connText{color:var(--muted)}
+
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:16px;
+  padding:18px 14px;position:relative;overflow:hidden;animation:fadeUp .45s ease both;}
+.card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;
+  background:var(--card-color,var(--accent));}
+.card.full{grid-column:1/-1}
+@keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.card:nth-child(1){animation-delay:.05s}.card:nth-child(2){animation-delay:.1s}
+.card:nth-child(3){animation-delay:.15s}
+.card-label{font-size:.63rem;letter-spacing:2px;text-transform:uppercase;
+  color:var(--muted);margin-bottom:10px;font-family:'Share Tech Mono',monospace;}
+.card-value{font-size:3rem;font-weight:800;line-height:1;color:var(--card-color,var(--accent))}
+.card-unit{font-size:1.1rem;font-weight:300;color:var(--muted);margin-left:3px}
+
+.gauge-wrap{display:flex;flex-direction:column;align-items:center;padding:6px 0}
+.gauge-svg{width:196px}
+.gauge-center{text-align:center;margin-top:2px}
+.gauge-num{font-size:2.5rem;font-weight:800;color:var(--card-color,var(--accent))}
+.gauge-sub{font-family:'Share Tech Mono',monospace;font-size:.68rem;color:var(--muted);letter-spacing:2px}
+#gaugeArc{transition:stroke-dasharray .55s cubic-bezier(.4,0,.2,1),stroke .35s}
+
+.chips{display:flex;gap:8px;margin-bottom:14px;font-family:'Share Tech Mono',monospace;font-size:.66rem;}
+.chip{flex:1;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:8px 6px;text-align:center;}
+.chip .cl{color:var(--muted);margin-bottom:3px;font-size:.58rem;letter-spacing:1px}
+.chip .cv{color:var(--text)}
+.chip.ok .cv{color:var(--ok)}.chip.warn .cv{color:var(--warn)}.chip.bad .cv{color:var(--danger)}
+
+.chart-card{background:var(--panel);border:1px solid var(--border);border-radius:16px;
+  padding:15px;margin-bottom:14px;animation:fadeUp .45s .2s ease both;}
+.chart-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;}
+.chart-title{font-size:.62rem;letter-spacing:2px;text-transform:uppercase;
+  color:var(--muted);font-family:'Share Tech Mono',monospace;}
+.legend{display:flex;gap:10px}
+.leg{display:flex;align-items:center;gap:4px;font-size:.58rem;
+  color:var(--muted);font-family:'Share Tech Mono',monospace;}
+.ld{width:6px;height:6px;border-radius:50%}
+canvas{display:block;width:100%!important}
+
+footer{text-align:center;font-family:'Share Tech Mono',monospace;
+  font-size:.58rem;color:var(--muted);padding-top:10px;border-top:1px solid var(--border);}
+#ts{color:var(--accent)}
+.cfg-toggle{font-size:.6rem;color:var(--muted);cursor:pointer;text-decoration:underline}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">ESP<span>32</span> · MONITOR</div>
+  <div class="live-badge"><div class="live-dot"></div>LIVE · GLOBAL</div>
+</header>
+
+<!-- Config Supabase -->
+<div class="config-bar" id="configBar">
+  <label>SUPABASE URL</label>
+  <input id="cfgUrl" type="text" placeholder="https://XXXXX.supabase.co"/>
+  <label>SUPABASE ANON KEY</label>
+  <input id="cfgKey" type="text" placeholder="eyJhbGci..."/>
+  <button class="btn-save" onclick="saveConfig()">💾 SALVAR E CONECTAR</button>
+</div>
+
+<!-- Status de conexão -->
+<div class="status-row">
+  <div class="st-left" id="lastTs">Aguardando dados...</div>
+  <div class="st-right">
+    <div class="conn-dot" id="connDot"></div>
+    <span id="connText">desconectado</span>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="card" style="--card-color:#ff6b35">
+    <div class="card-label">⬤ Temperatura</div>
+    <div class="card-value" id="vTemp">--<span class="card-unit">°C</span></div>
+  </div>
+  <div class="card" style="--card-color:#00e5ff">
+    <div class="card-label">⬤ Umidade</div>
+    <div class="card-value" id="vHum">--<span class="card-unit">%</span></div>
+  </div>
+  <div class="card full" id="presCard" style="--card-color:#00ff9d">
+    <div class="card-label">⬤ Pressão</div>
+    <div class="gauge-wrap">
+      <svg class="gauge-svg" viewBox="0 0 200 115">
+        <path d="M18 108 A82 82 0 0 1 182 108" stroke="#1c2030" stroke-width="12" stroke-linecap="round" fill="none"/>
+        <path id="gaugeArc" d="M18 108 A82 82 0 0 1 182 108" stroke="#00ff9d"
+          stroke-width="12" stroke-linecap="round" fill="none"
+          stroke-dasharray="0 258" pathLength="258"/>
+        <g stroke="#1c2030" stroke-width="1.5">
+          <line x1="18" y1="108" x2="26" y2="108" transform="rotate(-180 100 108)"/>
+          <line x1="18" y1="108" x2="24" y2="108" transform="rotate(-135 100 108)"/>
+          <line x1="18" y1="108" x2="26" y2="108" transform="rotate(-90 100 108)"/>
+          <line x1="18" y1="108" x2="24" y2="108" transform="rotate(-45 100 108)"/>
+          <line x1="18" y1="108" x2="26" y2="108" transform="rotate(0 100 108)"/>
+        </g>
+        <text x="14"  y="100" fill="#3a4060" font-size="8" font-family="monospace">0</text>
+        <text x="100" y="22"  fill="#3a4060" font-size="8" font-family="monospace" text-anchor="middle">75</text>
+        <text x="186" y="100" fill="#3a4060" font-size="8" font-family="monospace" text-anchor="end">150</text>
+      </svg>
+      <div class="gauge-center">
+        <div class="gauge-num" id="vPres">--</div>
+        <div class="gauge-sub">PSI · 0–150</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="chips">
+  <div class="chip" id="cT"><div class="cl">TEMP</div><div class="cv" id="cvT">--</div></div>
+  <div class="chip" id="cH"><div class="cl">UMID</div><div class="cv" id="cvH">--</div></div>
+  <div class="chip" id="cP"><div class="cl">PSI</div> <div class="cv" id="cvP">--</div></div>
+  <div class="chip ok"><div class="cl">FONTE</div><div class="cv">SUPABASE</div></div>
+</div>
+
+<div class="chart-card">
+  <div class="chart-head">
+    <div class="chart-title">HISTÓRICO · 40 LEITURAS</div>
+    <div class="legend">
+      <div class="leg"><div class="ld" style="background:#ff6b35"></div>TEMP</div>
+      <div class="leg"><div class="ld" style="background:#00e5ff"></div>UMID</div>
+      <div class="leg"><div class="ld" style="background:#00ff9d"></div>PSI</div>
+    </div>
+  </div>
+  <canvas id="chart" height="100"></canvas>
+</div>
+
+<footer>
+  atualiza a cada 5s &nbsp;|&nbsp; <span id="ts">--</span>
+  &nbsp;·&nbsp; <span class="cfg-toggle" onclick="toggleConfig()">⚙️ configurar</span>
+</footer>
+
+<script>
+// ── Config persistida no localStorage ───────────────────────
+let SUPABASE_URL = localStorage.getItem('sb_url') || '';
+let SUPABASE_KEY = localStorage.getItem('sb_key') || '';
+
+const MAX=40, hist={t:[],h:[],p:[]};
+const $=id=>document.getElementById(id);
+const canvas=$('chart'), ctx=canvas.getContext('2d');
+
+function push(a,v){a.push(v);if(a.length>MAX)a.shift();}
+function psiColor(p){return p>130?'#ff2d55':p>100?'#ff6b35':'#00ff9d';}
+
+// Preenche campos se já salvos
+$('cfgUrl').value = SUPABASE_URL;
+$('cfgKey').value = SUPABASE_KEY;
+
+// Esconde config se já configurado
+if(SUPABASE_URL && SUPABASE_KEY){
+  $('configBar').style.display='none';
+}
+
+function saveConfig(){
+  SUPABASE_URL = $('cfgUrl').value.trim().replace(/\/$/, '');
+  SUPABASE_KEY = $('cfgKey').value.trim();
+  localStorage.setItem('sb_url', SUPABASE_URL);
+  localStorage.setItem('sb_key', SUPABASE_KEY);
+  $('configBar').style.display='none';
+  poll();
+}
+
+function toggleConfig(){
+  const bar=$('configBar');
+  bar.style.display = bar.style.display==='none' ? 'block' : 'none';
+}
+
+function setConn(ok, text){
+  $('connDot').className='conn-dot '+(ok?'ok':'err');
+  $('connText').textContent=text;
+  $('connText').style.color=ok?'var(--ok)':'var(--danger)';
+}
+
+// ── Busca última leitura do Supabase ────────────────────────
+async function poll(){
+  if(!SUPABASE_URL || !SUPABASE_KEY){
+    setConn(false,'configure acima');
+    return;
+  }
+  try{
+    const r = await fetch(
+      `${SUPABASE_URL}/rest/v1/leituras?select=*&order=criado_em.desc&limit=40`,
+      { headers:{
+          'apikey': SUPABASE_KEY,
+          'Authorization': `Bearer ${SUPABASE_KEY}`
+      }}
+    );
+    if(!r.ok) throw new Error(r.status);
+    const rows = await r.json();
+    if(!rows.length){ setConn(false,'sem dados'); return; }
+
+    setConn(true,'online');
+
+    // Atualiza UI com a leitura mais recente
+    const last = rows[0];
+    updateUI(
+      parseFloat(last.temperatura),
+      parseFloat(last.umidade),
+      parseFloat(last.pressao)
+    );
+
+    // Carrega histórico (mais antigo → mais novo)
+    hist.t=[];hist.h=[];hist.p=[];
+    rows.slice().reverse().forEach(row=>{
+      push(hist.t, parseFloat(row.temperatura));
+      push(hist.h, parseFloat(row.umidade));
+      push(hist.p, parseFloat(row.pressao));
+    });
+    drawChart();
+
+  } catch(e){
+    setConn(false,'erro: '+e.message);
+  }
+}
+
+function updateUI(t,h,p){
+  $('vTemp').innerHTML = t.toFixed(1)+'<span class="card-unit">°C</span>';
+  $('vHum').innerHTML  = h.toFixed(1)+'<span class="card-unit">%</span>';
+  $('vPres').textContent = p.toFixed(1);
+
+  const arc=$('gaugeArc');
+  arc.setAttribute('stroke-dasharray',(Math.min(p/150,1)*258)+' 258');
+  arc.setAttribute('stroke',psiColor(p));
+  $('presCard').style.setProperty('--card-color',psiColor(p));
+
+  $('cT').className='chip '+(t>40?'bad':t>30?'warn':'ok');
+  $('cvT').textContent=t.toFixed(1)+'°C';
+  $('cH').className='chip '+(h>85||h<20?'bad':h>75?'warn':'ok');
+  $('cvH').textContent=h.toFixed(1)+'%';
+  $('cP').className='chip '+(p>130?'bad':p>100?'warn':'ok');
+  $('cvP').textContent=p.toFixed(1)+' PSI';
+
+  $('ts').textContent=new Date().toLocaleTimeString('pt-BR');
+  $('lastTs').textContent='Última leitura: '+new Date().toLocaleTimeString('pt-BR');
+}
+
+function drawChart(){
+  const dpr=window.devicePixelRatio||1;
+  const W=canvas.offsetWidth*dpr, H=100*dpr;
+  canvas.width=W; canvas.height=H;
+  ctx.clearRect(0,0,W,H);
+  const PAD=10*dpr;
+  ctx.strokeStyle='#1c2030';ctx.lineWidth=1;
+  [.25,.5,.75].forEach(f=>{
+    const y=PAD+(1-f)*(H-PAD*2);
+    ctx.beginPath();ctx.moveTo(PAD,y);ctx.lineTo(W-PAD,y);ctx.stroke();
+  });
+  [{d:hist.t,c:'#ff6b35'},{d:hist.h,c:'#00e5ff'},{d:hist.p,c:'#00ff9d'}].forEach(s=>{
+    if(s.d.length<2)return;
+    const mn=Math.min(...s.d),mx=Math.max(...s.d),rng=mx-mn||1;
+    ctx.beginPath();ctx.strokeStyle=s.c;ctx.lineWidth=1.8*dpr;
+    ctx.lineJoin='round';ctx.lineCap='round';
+    s.d.forEach((v,i)=>{
+      const x=PAD+(i/(MAX-1))*(W-PAD*2);
+      const y=H-PAD-((v-mn)/rng)*(H-PAD*2);
+      i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+    });
+    ctx.stroke();
+    const lv=s.d.at(-1);
+    const lx=PAD+((s.d.length-1)/(MAX-1))*(W-PAD*2);
+    const ly=H-PAD-((lv-mn)/rng)*(H-PAD*2);
+    ctx.beginPath();ctx.arc(lx,ly,3*dpr,0,Math.PI*2);
+    ctx.fillStyle=s.c;ctx.fill();
+  });
+}
+
+poll();
+setInterval(poll, 5000);
+</script>
+</body>
+</html>
